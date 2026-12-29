@@ -86,8 +86,9 @@ object PlayCountMirror {
     @Volatile
     private var lastMeasurement: String? = null
 
-    /** Whether the listener has already been told, on screen, that plays are held back. */
-    private var qualityNoticeShown = false
+    /** The quality line last shown to the listener, so the same one is not repeated. */
+    @Volatile
+    private var lastQualityNotice: String? = null
 
     /** The page's events go to the mirror; the phone notes an account whose session has ended. */
     private val pageEvents = object : PlayCountPage.Listener by mirror {
@@ -132,8 +133,11 @@ object PlayCountMirror {
     fun statusText(context: Context): String = when {
         !PlayCountSettings.enabled(context) -> "Off"
         signedOutSpDc != null && signedOutSpDc == SpotifySession.spDc(context) -> "The Spotify Web Player asked to sign in again"
-        QualityGuard.notice(measuredLow, com.music.spotui.net.MeteredNetwork.isMetered(context)) != null ->
-            "Held back on mobile data: the page's audio quality is not confirmed as low"
+        QualityGuard.blocked(
+            measuredLow,
+            com.music.spotui.net.MeteredNetwork.isMetered(context),
+            SpotifyCatchup.mobileData(context),
+        ) -> "Held back on mobile data: the page's audio quality is not confirmed as low"
         else -> {
             val state = mirror.songStatus()
                 ?: mirror.notCounted?.let { "Not counting: $it" }
@@ -179,17 +183,20 @@ object PlayCountMirror {
             // second stream of the same song, and an unconfirmed quality could cost as much as the
             // song. Held back, the play is left to Spotify Catchup on Wi-Fi (PlayCountRules.catchable).
             qualityUnconfirmed = com.music.spotui.net.MeteredNetwork.isMetered(context) &&
-                !QualityGuard.mayStreamOnMetered(measuredLow),
+                !QualityGuard.mayStreamOnMetered(measuredLow, SpotifyCatchup.mobileData(context)),
         )
-        // Held back because the page's quality is unconfirmed, the listener is told on screen once,
-        // rather than left to wonder why plays stopped counting on mobile data.
-        val heldForQuality = reason == PlayCountRules.REASON_QUALITY_UNCONFIRMED
-        if (heldForQuality && !qualityNoticeShown) {
-            qualityNoticeShown = true
-            val text = QualityGuard.NOTICE
-            main.post { runCatching { Toast.makeText(context, text, Toast.LENGTH_LONG).show() } }
-        } else if (!heldForQuality) {
-            qualityNoticeShown = false
+        // The listener is told on screen, once per change, either that the page is held back for
+        // an unconfirmed quality or that it streams on mobile data at a rate that was not low.
+        val qualityNotice = QualityGuard.notice(
+            measuredLow,
+            com.music.spotui.net.MeteredNetwork.isMetered(context),
+            SpotifyCatchup.mobileData(context),
+        )
+        if (qualityNotice != null && qualityNotice != lastQualityNotice) {
+            lastQualityNotice = qualityNotice
+            main.post { runCatching { Toast.makeText(context, qualityNotice, Toast.LENGTH_LONG).show() } }
+        } else if (qualityNotice == null) {
+            lastQualityNotice = null
         }
         mirror.onLocal(snapshot, trackId, reason)
     }

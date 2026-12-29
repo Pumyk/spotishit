@@ -59,18 +59,32 @@ object QualityGuard {
     fun kbps(bytes: Long, seconds: Double): Double = if (seconds <= 0.0) 0.0 else bytes * 8.0 / 1000.0 / seconds
 
     /**
-     * Whether the hidden page may stream on a metered connection: only when the low quality was
-     * measured. "Use mobile data" does not override this: that setting is about sending plays to
-     * Spotify, not about paying for a second, unheard stream of every song.
+     * Whether the hidden page may stream on a metered connection: when the low quality was
+     * measured, or when the listener turned "Use mobile data" on. That setting is theirs to
+     * spend: with it on, counting runs beside playback on mobile data even when the page's rate
+     * could not be confirmed as low, and they are told the rate rather than being held back.
      */
-    fun mayStreamOnMetered(measuredLow: Boolean?): Boolean = measuredLow == true
+    fun mayStreamOnMetered(measuredLow: Boolean?, mobileAllowed: Boolean): Boolean =
+        mobileAllowed || measuredLow == true
 
-    /** The line shown on screen when the page is held back for this reason, or null. */
-    fun notice(measuredLow: Boolean?, metered: Boolean): String? = when {
+    /** Whether the page is held back on a metered connection for its unconfirmed quality. */
+    fun blocked(measuredLow: Boolean?, metered: Boolean, mobileAllowed: Boolean): Boolean =
+        metered && !mayStreamOnMetered(measuredLow, mobileAllowed)
+
+    /**
+     * What to say on screen about the page on a metered connection: nothing while its rate is
+     * low, [WARNING] when it streams unconfirmed because mobile data was allowed, [NOTICE] when
+     * it is held back.
+     */
+    fun notice(measuredLow: Boolean?, metered: Boolean, mobileAllowed: Boolean): String? = when {
         !metered -> null
-        mayStreamOnMetered(measuredLow) -> null
+        measuredLow == true -> null
+        mobileAllowed -> WARNING
         else -> NOTICE
     }
+
+    /** Shown when the page streams on mobile data at a rate that was not measured low. */
+    const val WARNING = "Counting plays is running on mobile data, but the page's audio was not measured low: it may use as much data as the song you hear."
 
     const val NOTICE = "Counting plays is paused on mobile data: the page's audio quality could not be confirmed as low. Plays are sent when you are on Wi-Fi."
 }

@@ -42,17 +42,31 @@ class QualityGuardTest {
 
     @Test
     fun theMeteredGateNeedsAMeasurementAndIgnoresTheMobileDataSetting() {
-        assertFalse("unmeasured", QualityGuard.mayStreamOnMetered(null))
-        assertFalse("measured not low", QualityGuard.mayStreamOnMetered(false))
-        assertTrue("measured low", QualityGuard.mayStreamOnMetered(true))
+        assertFalse("unmeasured", QualityGuard.mayStreamOnMetered(null, mobileAllowed = false))
+        assertFalse("measured not low", QualityGuard.mayStreamOnMetered(false, mobileAllowed = false))
+        assertTrue("measured low", QualityGuard.mayStreamOnMetered(true, mobileAllowed = false))
+        // "Use mobile data" is the listener spending their own data: it runs the page whatever
+        // the rate, and they are warned rather than held back.
+        assertTrue("allowed, unmeasured", QualityGuard.mayStreamOnMetered(null, mobileAllowed = true))
+        assertTrue("allowed, not low", QualityGuard.mayStreamOnMetered(false, mobileAllowed = true))
     }
 
     @Test
     fun theNoticeOnlyShowsOnMeteredWhileHeldBack() {
-        assertEquals(QualityGuard.NOTICE, QualityGuard.notice(null, metered = true))
-        assertEquals(QualityGuard.NOTICE, QualityGuard.notice(false, metered = true))
-        assertNull("confirmed low", QualityGuard.notice(true, metered = true))
-        assertNull("on Wi-Fi", QualityGuard.notice(false, metered = false))
+        assertEquals(QualityGuard.NOTICE, QualityGuard.notice(null, metered = true, mobileAllowed = false))
+        assertEquals(QualityGuard.NOTICE, QualityGuard.notice(false, metered = true, mobileAllowed = false))
+        assertNull("confirmed low", QualityGuard.notice(true, metered = true, mobileAllowed = false))
+        assertNull("on Wi-Fi", QualityGuard.notice(false, metered = false, mobileAllowed = false))
+        // Allowed on mobile data and not low: it runs, and the listener is warned of the rate.
+        assertEquals(QualityGuard.WARNING, QualityGuard.notice(false, metered = true, mobileAllowed = true))
+        assertEquals(QualityGuard.WARNING, QualityGuard.notice(null, metered = true, mobileAllowed = true))
+        assertNull("allowed and low", QualityGuard.notice(true, metered = true, mobileAllowed = true))
+        assertNull("allowed on Wi-Fi", QualityGuard.notice(false, metered = false, mobileAllowed = true))
+        // Held back only when mobile data is off.
+        assertTrue(QualityGuard.blocked(null, metered = true, mobileAllowed = false))
+        assertFalse(QualityGuard.blocked(null, metered = true, mobileAllowed = true))
+        assertFalse(QualityGuard.blocked(true, metered = true, mobileAllowed = false))
+        assertFalse(QualityGuard.blocked(null, metered = false, mobileAllowed = false))
     }
 
     @Test
