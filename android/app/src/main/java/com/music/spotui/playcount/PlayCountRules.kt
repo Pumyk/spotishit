@@ -59,6 +59,7 @@ object PlayCountRules {
         online: Boolean,
         dataSaver: Boolean,
         supported: Boolean,
+        qualityUnconfirmed: Boolean = false,
     ): String? = when {
         !enabled -> "setting off"
         !supported -> "this WebView cannot host the page"
@@ -69,6 +70,7 @@ object PlayCountRules {
             "$REASON_SPEED_PREFIX${speed}x (the page plays from ${MIN_PAGE_RATE}x to ${MAX_PAGE_RATE}x)"
         !online -> REASON_OFFLINE
         dataSaver -> REASON_DATA_SAVER
+        qualityUnconfirmed -> REASON_QUALITY_UNCONFIRMED
         else -> null
     }
 
@@ -77,6 +79,13 @@ object PlayCountRules {
 
     /** [skipReason] when Android's Data Saver holds background data on a metered network. */
     const val REASON_DATA_SAVER = "Data Saver is on"
+
+    /**
+     * [skipReason] when the page could not confirm it streams at its lowest quality and the
+     * connection is metered (see [QualityGuard]): its audio is a second stream of the song, and
+     * an unconfirmed one may cost as much as the song itself.
+     */
+    const val REASON_QUALITY_UNCONFIRMED = "audio quality could not be confirmed on mobile data"
 
     /** The start of [skipReason] when Spotishit plays at a speed the page does not follow. */
     const val REASON_SPEED_PREFIX = "playback speed "
@@ -94,7 +103,8 @@ object PlayCountRules {
      * listener (the setting, the battery mode, the account) or a source Spotify counts itself.
      */
     fun catchable(reason: String): Boolean =
-        reason == REASON_OFFLINE || reason == REASON_DATA_SAVER || reason.startsWith(REASON_SPEED_PREFIX)
+        reason == REASON_OFFLINE || reason == REASON_DATA_SAVER ||
+        reason == REASON_QUALITY_UNCONFIRMED || reason.startsWith(REASON_SPEED_PREFIX)
 
     /**
      * The same track started again from the beginning (repeat one, or a replay at its end). It stood
@@ -248,4 +258,18 @@ object PlayCountRules {
      */
     fun resumeAd(now: Long, lastResumedAt: Long): Boolean =
         lastResumedAt <= 0L || now - lastResumedAt >= AD_RESUME_GAP_MS
+
+    /**
+     * Whether [url] is one of the page's audio streams, so the log can say what the page actually
+     * requests. Spotify serves them from its audio hosts; the URL carries no bitrate, so this is
+     * evidence of the request, not of the quality.
+     */
+    fun isAudioRequest(url: String): Boolean {
+        val lower = url.lowercase()
+        val host = lower.substringAfter("://").substringBefore('/').substringBefore(':')
+        if (host.startsWith("audio-") || host.contains("audio.")) return true
+        val audioHost = host.endsWith("scdn.co") || host.contains("spotifycdn.com") ||
+            host.contains("akamaized.net") || host.startsWith("audio")
+        return audioHost && (lower.contains("/audio") || lower.contains("/track/") || lower.contains(".mp3") || lower.contains(".m4a"))
+    }
 }

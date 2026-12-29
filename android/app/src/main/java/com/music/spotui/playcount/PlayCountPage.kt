@@ -64,6 +64,12 @@ internal class PlayCountPage(
         /** Spotify refused the page the licence of a song (see [PlayCountRules.licenceRefused]). */
         fun onPageRefused()
         fun onPageLog(line: String)
+
+        /**
+         * What the page reported about its audio quality (see [QualityReport]): whether the low
+         * quality was applied, and what it could read back once audio started.
+         */
+        fun onPageQuality(report: QualityReport) {}
     }
 
     /** The page player's state as the page script reports it. */
@@ -86,6 +92,9 @@ internal class PlayCountPage(
     }
 
     private var view: WebView? = null
+
+    /** Whether the first audio request the page made has been logged (see [PlayCountRules.isAudioRequest]). */
+    private var audioLogged = false
     private val main = Handler(Looper.getMainLooper())
     private val filter = PageAdFilter(rules(context))
     private val declinedHosts = HashSet<String>()
@@ -179,6 +188,11 @@ internal class PlayCountPage(
         web.webViewClient = object : WebViewClient() {
             override fun shouldInterceptRequest(view: WebView, request: WebResourceRequest): WebResourceResponse? {
                 val url = request.url?.toString() ?: return null
+                if (!audioLogged && PlayCountRules.isAudioRequest(url)) {
+                    audioLogged = true
+                    val where = request.url.host.orEmpty()
+                    main.post { listener.onPageLog("the page requests audio from $where") }
+                }
                 if (PageAdFilter.isStyle(url)) {
                     // The site's files come from another host, so the reply names who may read it.
                     val headers = mapOf("Access-Control-Allow-Origin" to "*")
@@ -287,6 +301,23 @@ internal class PlayCountPage(
             }
             "command" -> message.optString("text").takeIf { it.isNotBlank() }?.let(listener::onPageCommand)
             "log" -> listener.onPageLog(message.optString("m"))
+            "quality" -> listener.onPageQuality(
+                QualityReport(
+                    applied = message.optBoolean("ok"),
+                    how = message.optString("how").takeIf { it.isNotBlank() && it != "null" },
+                    why = message.optString("why").takeIf { it.isNotBlank() && it != "null" },
+                ),
+            )
+            "qualityProbe" -> listener.onPageQuality(
+                QualityReport(
+                    applied = message.optBoolean("low"),
+                    how = message.optString("how").takeIf { it.isNotBlank() && it != "null" },
+                    probedLow = if (message.has("low")) message.optBoolean("low") else null,
+                    format = message.optJSONArray("format")?.let { a -> (0 until a.length()).map { a.optString(it) } }
+                        ?: emptyList(),
+                    src = message.optString("src").takeIf { it.isNotBlank() && it != "null" },
+                ),
+            )
             "error" -> listener.onPageLog("page error: " + message.optString("m"))
         }
     }

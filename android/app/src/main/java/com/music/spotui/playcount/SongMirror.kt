@@ -944,6 +944,16 @@ internal class SongMirror(private val host: MirrorHost, private val borrower: Pa
 
     override fun onPageLog(line: String) = log(line)
 
+    override fun onPageQuality(report: QualityReport) {
+        if (report.applied) {
+            log("audio quality: low applied (" + (report.how ?: "page") + ")")
+        } else {
+            log("audio quality: NOT confirmed (" + (report.why ?: "the page gave no reason") + ")")
+        }
+        if (report.format.isNotEmpty()) log("audio quality read back: " + report.format.joinToString(", "))
+        host.onPageQuality(report)
+    }
+
     // ---- Spotify Catchup ---------------------------------------------------------------------
 
     /**

@@ -77,6 +77,10 @@ object PlayCountMirror {
 
     private val mirror = SongMirror(Phone, SpotifyCatchup.borrower)
 
+    /** Whether the page confirmed it streams at its lowest quality (see [QualityGuard]). */
+    @Volatile
+    private var qualityConfirmed = false
+
     /** The page's events go to the mirror; the phone notes an account whose session has ended. */
     private val pageEvents = object : PlayCountPage.Listener by mirror {
         override fun onPageGone(reason: String, signedOut: Boolean) {
@@ -156,6 +160,11 @@ object PlayCountMirror {
             online = online(context),
             dataSaver = dataSaver(context),
             supported = pageSupported,
+            // On mobile data the page streams only when its low quality is confirmed: its audio is a
+            // second stream of the same song, and an unconfirmed quality could cost as much as the
+            // song. Held back, the play is left to Spotify Catchup on Wi-Fi (PlayCountRules.catchable).
+            qualityUnconfirmed = com.music.spotui.net.MeteredNetwork.isMetered(context) &&
+                !QualityGuard.mayStreamOnMetered(qualityConfirmed, SpotifyCatchup.mobileData(context)),
         )
         mirror.onLocal(snapshot, trackId, reason)
     }
@@ -210,6 +219,17 @@ object PlayCountMirror {
             ConnectManager.currentSnapshot()?.let(::onLocal)
         }
         override fun localSpeed(): Float = PlayCountMirror.localSpeed()
+
+        override fun onPageQuality(report: QualityReport) {
+            val confirmed = QualityGuard.confirmed(report.applied, report.probedLow)
+            if (confirmed == qualityConfirmed) return
+            qualityConfirmed = confirmed
+            log(
+                if (confirmed) "the page streams at its lowest quality (" + (report.how ?: "confirmed") + ")"
+                else "the page's audio quality is not confirmed: " +
+                    (report.why ?: report.format.joinToString().ifBlank { "no evidence from the page" }),
+            )
+        }
         override fun localLoading(): Boolean = SongPlayer.isBufferingOrLoading()
         override fun resumeLocal() {
             main.post { SongPlayer.play() }

@@ -88,6 +88,9 @@ internal interface MirrorHost : MainThread {
     /** [SongMirror.holds] changed, or the page's device left. */
     fun holdsChanged()
     fun log(line: String)
+
+    /** The page's audio-quality report (see [QualityReport]); the default ignores it. */
+    fun onPageQuality(report: QualityReport) {}
 }
 
 /** Spotify Catchup as [SongMirror] sees it: it follows every listen and borrows the page while nothing plays. */

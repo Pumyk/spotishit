@@ -560,6 +560,110 @@
     });
   };
 
+  // ---- audio quality -------------------------------------------------------------------
+  // The page streams at its lowest quality because its audio is never heard and the song is
+  // streamed a second time. The setter is not on the same object in every build of the player,
+  // and the old code returned null without a word when it did not find it, which is why a phone
+  // could stream at "Very high" with nothing in the log. It is now looked for through the SDK's
+  // objects, each shape the player has accepted is tried, and the outcome is reported to the
+  // host instead of being dropped.
+  var qualityApplied = false;
+  var qualityHow = null;
+  var qualityTried = [];
+
+  var QUALITY_SETTER = "setMediaPlaybackQuality";
+  var QUALITY_SHAPES = [{ audio: "low" }, "low", { audio: 0 }];
+  var QUALITY_KEYS = ["_streamer", "_player", "player", "_harmony", "harmony", "_audioPlayer",
+    "audioPlayer", "_playback", "_playerState", "_currentPlayer", "_context"];
+
+  var qualityCandidates = function () {
+    var seen = [], queue = [], found = [], nodes = 0;
+    var push = function (o, path) {
+      if (o && (typeof o === "object" || typeof o === "function")) queue.push([o, path]);
+    };
+    push(services, "services");
+    push(services && services.sdk, "services.sdk");
+    push(services && services.sdk && services.sdk.harmony, "services.sdk.harmony");
+    push(services && services.sdk && services.sdk.harmony && services.sdk.harmony._streamer, "harmony._streamer");
+    while (queue.length && nodes < 1500) {
+      var pair = queue.shift(), obj = pair[0], path = pair[1];
+      nodes++;
+      if (seen.indexOf(obj) >= 0) continue;
+      seen.push(obj);
+      try { if (typeof obj[QUALITY_SETTER] === "function") { found.push([obj, path]); continue; } } catch (e) { continue; }
+      for (var i = 0; i < QUALITY_KEYS.length; i++) {
+        try { push(obj[QUALITY_KEYS[i]], path + "." + QUALITY_KEYS[i]); } catch (e) { /* a getter that throws */ }
+      }
+    }
+    return found;
+  };
+
+  var applyLowQuality = function () {
+    var candidates = qualityCandidates();
+    if (!candidates.length) {
+      post({ t: "quality", ok: false, why: "the player exposes no quality setter (" + QUALITY_SETTER + ")" });
+      return false;
+    }
+    var attempt = function (ci, si) {
+      if (ci >= candidates.length) {
+        post({ t: "quality", ok: false, why: "every call failed", tried: qualityTried.slice(0, 6) });
+        return false;
+      }
+      if (si >= QUALITY_SHAPES.length) return attempt(ci + 1, 0);
+      var candidate = candidates[ci], shape = QUALITY_SHAPES[si];
+      var label = candidate[1] + " shape " + si;
+      var failed = function (e) {
+        qualityTried.push(label + ": " + ((e && e.message) || e));
+        return attempt(ci, si + 1);
+      };
+      try {
+        return Promise.resolve(candidate[0][QUALITY_SETTER](shape)).then(function () {
+          qualityApplied = true;
+          qualityHow = label;
+          post({ t: "quality", ok: true, how: label });
+          // Audio starts after this call: look at what the player requests a moment later.
+          setTimeout(probeQuality, 3000);
+          return true;
+        }, failed);
+      } catch (e) { return failed(e); }
+    };
+    return attempt(0, 0);
+  };
+
+  var probeQuality = function () {
+    var message = { t: "qualityProbe", low: qualityApplied, how: qualityHow };
+    try {
+      var element = document.querySelector("audio,video");
+      if (element && element.src) message.src = String(element.src).slice(0, 200);
+    } catch (e) { /* no element */ }
+    var seen = [], queue = [], hits = [], nodes = 0;
+    var push = function (o, path) {
+      if (o && typeof o === "object") queue.push([o, path]);
+    };
+    push(services && services.sdk && services.sdk.harmony, "harmony");
+    while (queue.length && nodes < 800 && hits.length < 6) {
+      var pair = queue.shift(), obj = pair[0], path = pair[1];
+      nodes++;
+      if (seen.indexOf(obj) >= 0) continue;
+      seen.push(obj);
+      for (var k in ["audioFormat", "_audioFormat", "currentAudioFormat", "audioQuality",
+        "quality", "_quality", "bitrate", "_bitrate", "audioBitrate"]) {
+        try {
+          var value = obj[k];
+          if (typeof value === "string" || typeof value === "number") {
+            hits.push(path + "." + k + "=" + String(value).slice(0, 40));
+          }
+        } catch (e) { /* a getter that throws */ }
+      }
+      for (var i = 0; i < QUALITY_KEYS.length; i++) {
+        try { push(obj[QUALITY_KEYS[i]], path + "." + QUALITY_KEYS[i]); } catch (e) { /* ditto */ }
+      }
+    }
+    if (hits.length) message.format = hits;
+    post(message);
+    return true;
+  };
+
   var commands = {
     pause: function () { return here("pause", function () { return services.player.pause(); }); },
     resume: function () { return here("resume", function () { return services.player.resume(); }); },
@@ -567,11 +671,9 @@
     shuffle: function (a) { return here("shuffle", function () { return services.player.setShuffle(!!a.on); }); },
     repeat: function (a) { return here("repeat", function () { return services.player.setRepeat(Number(a.mode) || 0); }); },
     // The page streams at its lowest quality: its audio is never heard.
-    lowQuality: function () {
-      var harmony = services.sdk && services.sdk.harmony;
-      var target = [harmony && harmony._streamer, harmony].find(function (t) { return t && typeof t.setMediaPlaybackQuality === "function"; });
-      return target ? target.setMediaPlaybackQuality({ audio: "low" }) : null;
-    },
+    lowQuality: function () { return applyLowQuality(); },
+    // What the player says about the stream it is requesting, so the host can check the above.
+    qualityProbe: function () { return probeQuality(); },
     state: function () { refresh(true); return true; },
     adMode: function (a) {
       shortAds = !!a.on;
