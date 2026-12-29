@@ -76,12 +76,19 @@ object ConnectSettingsUi {
         adsToggle.isChecked = PlayCountSettings.leaveOutAds(context)
 
         val handler = Handler(Looper.getMainLooper())
+        var selectableDone = false
         val refresh = object : Runnable {
             override fun run() {
                 val current = ConnectManager.queryStatus()
                 status.text = current.statusText
                 PlaybackSettingsUi.dot(context, status, current.ready)
                 countStatus.text = PlayCountMirror.statusText(context)
+                // The row carries the measured rate and the audio's type and host, so it can be
+                // copied off the phone rather than only read.
+                if (!selectableDone) {
+                    selectableDone = true
+                    countStatus.setTextIsSelectable(true)
+                }
                 if (card.isAttachedToWindow) {
                     handler.postDelayed(this, 1000L)
                 }

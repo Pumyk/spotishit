@@ -673,6 +673,10 @@
   // returns exactly what the player expects, so playback is not changed by being measured.
   var audioBytes = 0;
   var audioRequests = 0;
+  // The type and host of the audio the page asked for: they name the stream in the log, so the
+  // listener can see what the figure came from rather than trusting a number alone.
+  var audioType = null;
+  var audioHost = null;
   var AUDIO_HOSTS = ["scdn.co", "spotifycdn.com", "akamaized.net", "audio"];
 
   var isAudioUrl = function (url) {
@@ -689,12 +693,16 @@
     } catch (e) { return false; }
   };
 
-  var noteAudioBytes = function (n) {
+  var noteAudioBytes = function (n, type, url) {
     if (typeof n === "number" && n > 0) { audioBytes += n; audioRequests++; }
+    if (!audioType && type) audioType = String(type).split(";")[0];
+    if (!audioHost && url) {
+      try { audioHost = String(url).split("//")[1].split("/")[0]; } catch (e) { /* no host to name */ }
+    }
   };
 
   var reportAudioBytes = function () {
-    post({ t: "audioBytes", bytes: audioBytes, requests: audioRequests });
+    post({ t: "audioBytes", bytes: audioBytes, requests: audioRequests, format: audioType, host: audioHost });
     return true;
   };
 
@@ -708,8 +716,10 @@
           if (isAudioUrl(url)) {
             answer.then(function (response) {
               try {
+                var type = null;
+                try { type = response.headers && response.headers.get ? response.headers.get("content-type") : null; } catch (e) { /* no headers */ }
                 response.clone().arrayBuffer().then(function (buffer) {
-                  noteAudioBytes(buffer && buffer.byteLength);
+                  noteAudioBytes(buffer && buffer.byteLength, type, url);
                 }, function () { /* a body already consumed */ });
               } catch (e) { /* a body that cannot be read twice */ }
             }, function () { /* the player handles its own failures */ });
@@ -731,9 +741,11 @@
           if (xhr.__spAudio) {
             xhr.addEventListener("load", function () {
               try {
+                var type = null;
+                try { type = xhr.getResponseHeader("content-type"); } catch (e) { /* no headers */ }
                 var body = xhr.response;
-                if (body && typeof body.byteLength === "number") noteAudioBytes(body.byteLength);
-                else if (typeof xhr.responseText === "string") noteAudioBytes(xhr.responseText.length);
+                if (body && typeof body.byteLength === "number") noteAudioBytes(body.byteLength, type, xhr.responseURL);
+                else if (typeof xhr.responseText === "string") noteAudioBytes(xhr.responseText.length, type, xhr.responseURL);
               } catch (e) { /* a response type that cannot be measured */ }
             });
           }

@@ -82,6 +82,10 @@ object PlayCountMirror {
     @Volatile
     private var measuredLow: Boolean? = null
 
+    /** The last audio measurement, as the settings row shows it: rate, window, type and host. */
+    @Volatile
+    private var lastMeasurement: String? = null
+
     /** Whether the listener has already been told, on screen, that plays are held back. */
     private var qualityNoticeShown = false
 
@@ -130,9 +134,14 @@ object PlayCountMirror {
         signedOutSpDc != null && signedOutSpDc == SpotifySession.spDc(context) -> "The Spotify Web Player asked to sign in again"
         QualityGuard.notice(measuredLow, com.music.spotui.net.MeteredNetwork.isMetered(context)) != null ->
             "Held back on mobile data: the page's audio quality is not confirmed as low"
-        else -> mirror.songStatus()
-            ?: mirror.notCounted?.let { "Not counting: $it" }
-            ?: if (mirror.isPageReady) "Ready" else "Waiting for playback"
+        else -> {
+            val state = mirror.songStatus()
+                ?: mirror.notCounted?.let { "Not counting: $it" }
+                ?: if (mirror.isPageReady) "Ready" else "Waiting for playback"
+            // The measured figure sits beside the state so it can be read, and copied, on the
+            // phone: the rate, the seconds it was taken over, and the type and host of the audio.
+            lastMeasurement?.let { "$state · $it" } ?: state
+        }
     }
 
     @JvmStatic
@@ -249,6 +258,7 @@ object PlayCountMirror {
                 return
             }
             val measured = report.probedLow
+            report.format.firstOrNull()?.let { lastMeasurement = it }
             if (measured == measuredLow) return
             measuredLow = measured
             log(
