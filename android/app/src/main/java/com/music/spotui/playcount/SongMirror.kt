@@ -954,7 +954,7 @@ internal class SongMirror(private val host: MirrorHost, private val borrower: Pa
      * evidence that the low quality really took, since the player answers that a quality call
      * succeeded whether or not it changed anything.
      */
-    override fun onPageAudioBytes(bytes: Long, requests: Int, format: String?, host: String?) {
+    override fun onPageAudioBytes(bytes: Long, requests: Int, format: String?, audioHost: String?) {
         val state = lastPage ?: return
         if (state.uri != audioBaseUri) {
             audioBaseUri = state.uri
@@ -974,7 +974,7 @@ internal class SongMirror(private val host: MirrorHost, private val borrower: Pa
             trackBytes / 1048576.0,
             requests,
             format ?: "an untyped body",
-            host ?: "an unnamed host",
+            audioHost ?: "an unnamed host",
         )
         log("audio fetched: $measured")
         host.onPageQuality(
