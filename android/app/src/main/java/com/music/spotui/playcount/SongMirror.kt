@@ -18,6 +18,7 @@ import com.music.spotui.connect.ConnectPlaybackState
 import com.music.spotui.connect.ConnectResult
 import com.music.spotui.connect.ConnectSnapshot
 import com.music.spotui.connect.protocol.TrackUri
+import java.util.Locale
 
 /**
  * Keeps the hidden Spotify page on the song Spotishit plays, at the same position and with the same
