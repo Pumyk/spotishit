@@ -16,61 +16,52 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
-/**
- * The hidden page streams the song a second time, so what it costs depends on the quality it
- * really uses. These are the rules that decide when it may run on mobile data.
- */
 class QualityGuardTest {
-
     @Test
-    fun appliedAndUnreadIsConfirmed() {
-        // The page found a setter and the call did not fail; it could read nothing back, which is
-        // not evidence either way.
-        assertTrue(QualityGuard.confirmed(applied = true, probedLow = null))
+    fun aLowStreamIsAboutTwentyFourKbps() {
+        // 30 000 bytes of audio for 10 s of it is 24 kbit/s, Spotify's low band.
+        assertEquals(24.0, QualityGuard.kbps(30_000, 10.0), 0.01)
+        assertEquals(true, QualityGuard.measuredLow(30_000, 10.0))
     }
 
     @Test
-    fun appliedButReadBackHighIsNotConfirmed() {
-        assertFalse(QualityGuard.confirmed(applied = true, probedLow = false))
+    fun aNormalStreamIsNotLow() {
+        // 120 000 bytes for 10 s is 96 kbit/s, Spotify's normal band, which is not acceptable on
+        // mobile data for an unheard stream.
+        assertEquals(96.0, QualityGuard.kbps(120_000, 10.0), 0.01)
+        assertEquals(false, QualityGuard.measuredLow(120_000, 10.0))
+        assertEquals(false, QualityGuard.measuredLow(400_000, 10.0))
     }
 
     @Test
-    fun notAppliedIsNeverConfirmed() {
-        assertFalse(QualityGuard.confirmed(applied = false, probedLow = null))
-        assertFalse(QualityGuard.confirmed(applied = false, probedLow = true))
+    fun tooLittleAudioDecidesNothing() {
+        assertNull("a handful of bytes", QualityGuard.measuredLow(1_000, 10.0))
+        assertNull("a second of audio", QualityGuard.measuredLow(30_000, 1.0))
+        assertNull("nothing at all", QualityGuard.measuredLow(0, 0.0))
     }
 
     @Test
-    fun meteredWithoutConfirmationIsRefused() {
-        assertFalse(QualityGuard.mayStreamOnMetered(confirmed = false, mobileAllowed = false))
+    fun theMeteredGateNeedsAMeasurementAndIgnoresTheMobileDataSetting() {
+        assertFalse("unmeasured", QualityGuard.mayStreamOnMetered(null))
+        assertFalse("measured not low", QualityGuard.mayStreamOnMetered(false))
+        assertTrue("measured low", QualityGuard.mayStreamOnMetered(true))
     }
 
     @Test
-    fun meteredWithConfirmationStreams() {
-        assertTrue(QualityGuard.mayStreamOnMetered(confirmed = true, mobileAllowed = false))
+    fun theNoticeOnlyShowsOnMeteredWhileHeldBack() {
+        assertEquals(QualityGuard.NOTICE, QualityGuard.notice(null, metered = true))
+        assertEquals(QualityGuard.NOTICE, QualityGuard.notice(false, metered = true))
+        assertNull("confirmed low", QualityGuard.notice(true, metered = true))
+        assertNull("on Wi-Fi", QualityGuard.notice(false, metered = false))
     }
 
     @Test
-    fun mobileDataAllowedByTheListenerStreamsAnyway() {
-        // The same switch Spotify Catchup uses: the listener said mobile data is fine.
-        assertTrue(QualityGuard.mayStreamOnMetered(confirmed = false, mobileAllowed = true))
-    }
-
-    @Test
-    fun theNoticeOnlyShowsWhenSomethingIsHeldBack() {
-        assertEquals(QualityGuard.NOTICE, QualityGuard.notice(false, metered = true, mobileAllowed = false))
-        assertNull(QualityGuard.notice(true, metered = true, mobileAllowed = false))
-        assertNull(QualityGuard.notice(false, metered = false, mobileAllowed = false))
-        assertNull(QualityGuard.notice(false, metered = true, mobileAllowed = true))
-    }
-
-    @Test
-    fun heldBackOnMobileDataIsReplayedByCatchup() {
+    fun anUnconfirmedQualityIsASkipReasonThatCatchupReplays() {
         val reason = PlayCountRules.skipReason(
             enabled = true,
             signedIn = true,
-            trackId = "t1",
-            providerLabel = "Lossless",
+            trackId = "abc",
+            providerLabel = "Spotify",
             speed = 1f,
             online = true,
             dataSaver = false,
@@ -78,31 +69,30 @@ class QualityGuardTest {
             qualityUnconfirmed = true,
         )
         assertEquals(PlayCountRules.REASON_QUALITY_UNCONFIRMED, reason)
-        assertTrue("Catchup must send this play later", PlayCountRules.catchable(reason!!))
+        assertTrue("the play is replayed on Wi-Fi", PlayCountRules.catchable(reason!!))
     }
 
     @Test
-    fun aConfirmedQualitySkipsNothing() {
-        assertNull(
-            PlayCountRules.skipReason(
-                enabled = true,
-                signedIn = true,
-                trackId = "t1",
-                providerLabel = "Lossless",
-                speed = 1f,
-                online = true,
-                dataSaver = false,
-                supported = true,
-                qualityUnconfirmed = false,
-            ),
+    fun dataSaverStillWinsOverTheQualityReason() {
+        val reason = PlayCountRules.skipReason(
+            enabled = true,
+            signedIn = true,
+            trackId = "abc",
+            providerLabel = "Spotify",
+            speed = 1f,
+            online = true,
+            dataSaver = true,
+            supported = true,
+            qualityUnconfirmed = true,
         )
+        assertEquals(PlayCountRules.REASON_DATA_SAVER, reason)
     }
 
     @Test
-    fun audioRequestsAreRecognisedAndPageImagesAreNot() {
+    fun audioRequestsAreToldFromPagesAndPictures() {
         assertTrue(PlayCountRules.isAudioRequest("https://audio-fa.scdn.co/audio/abc123"))
         assertTrue(PlayCountRules.isAudioRequest("https://audio4-ak.spotifycdn.com/track/xyz.m4a"))
-        assertFalse("cover art is not an audio stream", PlayCountRules.isAudioRequest("https://i.scdn.co/image/ab67616d0000b273"))
-        assertFalse(PlayCountRules.isAudioRequest("https://open.spotify.com/track/abc"))
+        assertFalse("a page", PlayCountRules.isAudioRequest("https://open.spotify.com/track/abc"))
+        assertFalse("a picture", PlayCountRules.isAudioRequest("https://i.scdn.co/image/abcdef"))
     }
 }

@@ -91,6 +91,9 @@ internal interface MirrorHost : MainThread {
 
     /** The page's audio-quality report (see [QualityReport]); the default ignores it. */
     fun onPageQuality(report: QualityReport) {}
+
+    /** The bytes of audio the page has fetched so far (see [QualityGuard.measuredLow]). */
+    fun onPageAudioBytes(bytes: Long, requests: Int) {}
 }
 
 /** Spotify Catchup as [SongMirror] sees it: it follows every listen and borrows the page while nothing plays. */

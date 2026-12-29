@@ -70,6 +70,9 @@ internal class PlayCountPage(
          * quality was applied, and what it could read back once audio started.
          */
         fun onPageQuality(report: QualityReport) {}
+
+        /** The bytes of audio the page has fetched so far, and how many requests carried them. */
+        fun onPageAudioBytes(bytes: Long, requests: Int) {}
     }
 
     /** The page player's state as the page script reports it. */
@@ -301,6 +304,7 @@ internal class PlayCountPage(
             }
             "command" -> message.optString("text").takeIf { it.isNotBlank() }?.let(listener::onPageCommand)
             "log" -> listener.onPageLog(message.optString("m"))
+            "audioBytes" -> listener.onPageAudioBytes(message.optLong("bytes"), message.optInt("requests"))
             "quality" -> listener.onPageQuality(
                 QualityReport(
                     applied = message.optBoolean("ok"),

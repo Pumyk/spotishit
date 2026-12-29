@@ -618,6 +618,7 @@
       };
       try {
         return Promise.resolve(candidate[0][QUALITY_SETTER](shape)).then(function () {
+          setTimeout(reportAudioBytes, 6000);
           qualityApplied = true;
           qualityHow = label;
           post({ t: "quality", ok: true, how: label });
@@ -664,6 +665,87 @@
     return true;
   };
 
+  // ---- what the page actually fetches ---------------------------------------------------
+  // The player's word is not evidence: it answers that a quality call succeeded whether or not it
+  // changed anything. What does settle it is the audio the page really pulls - bytes against the
+  // seconds of audio they carry - so fetch and XHR are wrapped to count the audio responses. They
+  // are installed at document start, before the player takes its own copies, and every path
+  // returns exactly what the player expects, so playback is not changed by being measured.
+  var audioBytes = 0;
+  var audioRequests = 0;
+  var AUDIO_HOSTS = ["scdn.co", "spotifycdn.com", "akamaized.net", "audio"];
+
+  var isAudioUrl = function (url) {
+    try {
+      var text = String(url).toLowerCase();
+      var host = (text.split("//")[1] || "").split("/")[0];
+      var onAudioHost = false;
+      for (var i = 0; i < AUDIO_HOSTS.length; i++) {
+        if (host.indexOf(AUDIO_HOSTS[i]) >= 0) { onAudioHost = true; break; }
+      }
+      if (!onAudioHost) return false;
+      return text.indexOf("/audio") >= 0 || text.indexOf("/track") >= 0 ||
+        text.indexOf(".mp3") >= 0 || text.indexOf(".m4a") >= 0 || text.indexOf(".aac") >= 0;
+    } catch (e) { return false; }
+  };
+
+  var noteAudioBytes = function (n) {
+    if (typeof n === "number" && n > 0) { audioBytes += n; audioRequests++; }
+  };
+
+  var reportAudioBytes = function () {
+    post({ t: "audioBytes", bytes: audioBytes, requests: audioRequests });
+    return true;
+  };
+
+  var measureAudio = function () {
+    try {
+      if (window.fetch && !window.fetch.__spMeasured) {
+        var realFetch = window.fetch;
+        var countingFetch = function (input, init) {
+          var url = typeof input === "string" ? input : (input && input.url) || "";
+          var answer = realFetch.apply(this, arguments);
+          if (isAudioUrl(url)) {
+            answer.then(function (response) {
+              try {
+                response.clone().arrayBuffer().then(function (buffer) {
+                  noteAudioBytes(buffer && buffer.byteLength);
+                }, function () { /* a body already consumed */ });
+              } catch (e) { /* a body that cannot be read twice */ }
+            }, function () { /* the player handles its own failures */ });
+          }
+          return answer;
+        };
+        countingFetch.__spMeasured = true;
+        window.fetch = countingFetch;
+      }
+      if (window.XMLHttpRequest && !XMLHttpRequest.prototype.__spMeasured) {
+        var realOpen = XMLHttpRequest.prototype.open;
+        var realSend = XMLHttpRequest.prototype.send;
+        XMLHttpRequest.prototype.open = function (method, url) {
+          try { this.__spAudio = isAudioUrl(url); } catch (e) { this.__spAudio = false; }
+          return realOpen.apply(this, arguments);
+        };
+        XMLHttpRequest.prototype.send = function () {
+          var xhr = this;
+          if (xhr.__spAudio) {
+            xhr.addEventListener("load", function () {
+              try {
+                var body = xhr.response;
+                if (body && typeof body.byteLength === "number") noteAudioBytes(body.byteLength);
+                else if (typeof xhr.responseText === "string") noteAudioBytes(xhr.responseText.length);
+              } catch (e) { /* a response type that cannot be measured */ }
+            });
+          }
+          return realSend.apply(this, arguments);
+        };
+        XMLHttpRequest.prototype.__spMeasured = true;
+      }
+    } catch (e) { log("the audio could not be measured: " + e); }
+  };
+  measureAudio();
+  setInterval(reportAudioBytes, 15000);
+
   var commands = {
     pause: function () { return here("pause", function () { return services.player.pause(); }); },
     resume: function () { return here("resume", function () { return services.player.resume(); }); },
@@ -672,6 +754,7 @@
     repeat: function (a) { return here("repeat", function () { return services.player.setRepeat(Number(a.mode) || 0); }); },
     // The page streams at its lowest quality: its audio is never heard.
     lowQuality: function () { return applyLowQuality(); },
+    audioBytes: function () { return reportAudioBytes(); },
     // What the player says about the stream it is requesting, so the host can check the above.
     qualityProbe: function () { return probeQuality(); },
     state: function () { refresh(true); return true; },

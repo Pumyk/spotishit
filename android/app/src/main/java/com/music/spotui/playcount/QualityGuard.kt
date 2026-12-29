@@ -8,17 +8,9 @@
  * the project root. Spotishit is not affiliated with, endorsed by, or
  * sponsored by any music streaming service.
  */
-
 package com.music.spotui.playcount
 
-/**
- * What the hidden page reported about the quality it streams at, from `page.js` ("quality" after
- * the setter is called, "qualityProbe" once audio has started).
- *
- * [applied] is the page's own answer: it found a quality setter and the call did not fail.
- * [probedLow] is what the page could read back; null when it could read nothing, which is not
- * evidence either way. [format] holds whatever the player exposes about its stream.
- */
+/** What the page reported about its audio quality (page.js "quality" / "qualityProbe"). */
 data class QualityReport(
     val applied: Boolean,
     val how: String? = null,
@@ -29,30 +21,56 @@ data class QualityReport(
 )
 
 /**
- * Whether the page's low quality can be relied on, and what that means on a metered connection.
+ * Whether the hidden page is really streaming at its lowest quality.
  *
- * The page's audio is a second stream of the same song, never heard. At low quality it costs a
- * fraction of the song; at an unknown quality it could cost as much as the song itself, which the
- * listener did not ask for on mobile data. So the page is only allowed to stream on a metered
- * connection when the low quality is confirmed, unless the listener allowed mobile data anyway
- * (the same switch Spotify Catchup uses). Plays held back for this reason are sent later by
- * Catchup, like the ones held back by Data Saver.
+ * The page's own report is not enough on its own: it says what it asked the player for, and a
+ * player that ignores the request still answers that the call succeeded. So the decision rests on
+ * what the page actually fetched: bytes of audio against the seconds of audio they carried. That
+ * is measured inside the page ([PlayCountPage] receives it as an "audioBytes" message), because
+ * proxying the segments in Android would put Spotishit in the path of the encrypted audio stream.
+ *
+ * Quality bands are Spotify's own: low is about 24 kbit/s, normal 96, high 160, very high 320. A
+ * measurement only counts as low when it sits well under normal, with enough audio behind it to
+ * mean something.
  */
 object QualityGuard {
+    /** [QualityReport.how] for a report made from the bytes the page fetched, not from the player. */
+    const val MEASURED = "measured"
 
-    /** The low quality holds when the page applied it and, if it could read the stream, agrees. */
-    fun confirmed(applied: Boolean, probedLow: Boolean?): Boolean = applied && probedLow != false
+    /** Bytes needed before a measurement is believed at all. */
+    const val MIN_BYTES = 20_000L
 
-    /** Whether the page may stream on a metered connection. */
-    fun mayStreamOnMetered(confirmed: Boolean, mobileAllowed: Boolean): Boolean = confirmed || mobileAllowed
+    /** Seconds of audio needed before a measurement is believed at all. */
+    const val MIN_SECONDS = 5.0
 
-    /** The line the settings page shows, or null when nothing is being held back. */
-    fun notice(confirmed: Boolean, metered: Boolean, mobileAllowed: Boolean): String? = when {
+    /** Below this the stream is low; at or above it, it is not. Sits between low and normal. */
+    const val LOW_CEILING_KBPS = 64.0
+
+    /**
+     * Whether the bytes fetched so far show the low quality: true low, false not low, null when
+     * there is not enough audio yet to say.
+     */
+    fun measuredLow(bytes: Long, seconds: Double): Boolean? {
+        if (bytes < MIN_BYTES || seconds < MIN_SECONDS) return null
+        return kbps(bytes, seconds) < LOW_CEILING_KBPS
+    }
+
+    /** The measured rate, for the log line. */
+    fun kbps(bytes: Long, seconds: Double): Double = if (seconds <= 0.0) 0.0 else bytes * 8.0 / 1000.0 / seconds
+
+    /**
+     * Whether the hidden page may stream on a metered connection: only when the low quality was
+     * measured. "Use mobile data" does not override this: that setting is about sending plays to
+     * Spotify, not about paying for a second, unheard stream of every song.
+     */
+    fun mayStreamOnMetered(measuredLow: Boolean?): Boolean = measuredLow == true
+
+    /** The line shown on screen when the page is held back for this reason, or null. */
+    fun notice(measuredLow: Boolean?, metered: Boolean): String? = when {
         !metered -> null
-        mayStreamOnMetered(confirmed, mobileAllowed) -> null
+        mayStreamOnMetered(measuredLow) -> null
         else -> NOTICE
     }
 
-    const val NOTICE = "Counting plays is paused on mobile data: the page's audio quality could not be " +
-        "confirmed. Those plays are sent when you are back on Wi-Fi."
+    const val NOTICE = "Counting plays is paused on mobile data: the page's audio quality could not be confirmed as low. Plays are sent when you are on Wi-Fi."
 }

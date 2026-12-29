@@ -29,6 +29,10 @@ import com.music.spotui.connect.protocol.TrackUri
  */
 internal class SongMirror(private val host: MirrorHost, private val borrower: PageBorrower) : PlayCountPage.Listener {
     private var page: MirrorPage? = null
+
+    /** The page's cumulative audio bytes, and the values it stood at when the current song began. */
+    private var audioBytesBase = 0L
+    private var audioBaseUri: String? = null
     private var deviceId: String? = null
 
     /** The track the page should play, and whether Spotishit plays it now. */
@@ -943,6 +947,40 @@ internal class SongMirror(private val host: MirrorHost, private val borrower: Pa
     }
 
     override fun onPageLog(line: String) = log(line)
+
+    /**
+     * The bytes of audio the page has fetched, against the position it has reached: the only
+     * evidence that the low quality really took, since the player answers that a quality call
+     * succeeded whether or not it changed anything.
+     */
+    override fun onPageAudioBytes(bytes: Long, requests: Int) {
+        val state = lastPage ?: return
+        if (state.uri != audioBaseUri) {
+            audioBaseUri = state.uri
+            audioBytesBase = bytes
+            return
+        }
+        val trackBytes = bytes - audioBytesBase
+        val position = state.positionMs
+        if (trackBytes <= 0 || position <= 0) return
+        val seconds = position / 1000.0
+        val kbps = QualityGuard.kbps(trackBytes, seconds)
+        log(
+            String.format(
+                Locale.US,
+                "audio fetched: %.1f MB in %d requests, %.0f kbit/s against %.0f s of audio",
+                trackBytes / 1048576.0, requests, kbps, seconds,
+            ),
+        )
+        host.onPageQuality(
+            QualityReport(
+                applied = true,
+                how = QualityGuard.MEASURED,
+                probedLow = QualityGuard.measuredLow(trackBytes, seconds),
+                format = listOf(String.format(Locale.US, "%.0f kbit/s over %.0f s", kbps, seconds)),
+            ),
+        )
+    }
 
     override fun onPageQuality(report: QualityReport) {
         if (report.applied) {

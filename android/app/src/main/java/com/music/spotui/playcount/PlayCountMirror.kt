@@ -20,6 +20,7 @@ import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
 import android.util.Log
+import android.widget.Toast
 import com.music.spotui.connect.ConnectCommand
 import com.music.spotui.connect.ConnectDeviceName
 import com.music.spotui.connect.ConnectManager
@@ -77,9 +78,12 @@ object PlayCountMirror {
 
     private val mirror = SongMirror(Phone, SpotifyCatchup.borrower)
 
-    /** Whether the page confirmed it streams at its lowest quality (see [QualityGuard]). */
+    /** Whether the page's audio was measured low; null until there is enough audio to say. */
     @Volatile
-    private var qualityConfirmed = false
+    private var measuredLow: Boolean? = null
+
+    /** Whether the listener has already been told, on screen, that plays are held back. */
+    private var qualityNoticeShown = false
 
     /** The page's events go to the mirror; the phone notes an account whose session has ended. */
     private val pageEvents = object : PlayCountPage.Listener by mirror {
@@ -124,6 +128,8 @@ object PlayCountMirror {
     fun statusText(context: Context): String = when {
         !PlayCountSettings.enabled(context) -> "Off"
         signedOutSpDc != null && signedOutSpDc == SpotifySession.spDc(context) -> "The Spotify Web Player asked to sign in again"
+        QualityGuard.notice(measuredLow, com.music.spotui.net.MeteredNetwork.isMetered(context)) != null ->
+            "Held back on mobile data: the page's audio quality is not confirmed as low"
         else -> mirror.songStatus()
             ?: mirror.notCounted?.let { "Not counting: $it" }
             ?: if (mirror.isPageReady) "Ready" else "Waiting for playback"
@@ -164,8 +170,18 @@ object PlayCountMirror {
             // second stream of the same song, and an unconfirmed quality could cost as much as the
             // song. Held back, the play is left to Spotify Catchup on Wi-Fi (PlayCountRules.catchable).
             qualityUnconfirmed = com.music.spotui.net.MeteredNetwork.isMetered(context) &&
-                !QualityGuard.mayStreamOnMetered(qualityConfirmed, SpotifyCatchup.mobileData(context)),
+                !QualityGuard.mayStreamOnMetered(measuredLow),
         )
+        // Held back because the page's quality is unconfirmed, the listener is told on screen once,
+        // rather than left to wonder why plays stopped counting on mobile data.
+        val heldForQuality = reason == PlayCountRules.REASON_QUALITY_UNCONFIRMED
+        if (heldForQuality && !qualityNoticeShown) {
+            qualityNoticeShown = true
+            val text = QualityGuard.NOTICE
+            main.post { runCatching { Toast.makeText(context, text, Toast.LENGTH_LONG).show() } }
+        } else if (!heldForQuality) {
+            qualityNoticeShown = false
+        }
         mirror.onLocal(snapshot, trackId, reason)
     }
 
@@ -221,13 +237,26 @@ object PlayCountMirror {
         override fun localSpeed(): Float = PlayCountMirror.localSpeed()
 
         override fun onPageQuality(report: QualityReport) {
-            val confirmed = QualityGuard.confirmed(report.applied, report.probedLow)
-            if (confirmed == qualityConfirmed) return
-            qualityConfirmed = confirmed
+            val detail = report.format.joinToString().ifBlank { "bytes against position" }
+            if (report.how != QualityGuard.MEASURED) {
+                // What the player said. It is logged, and it decides nothing: a player answers that
+                // a quality call succeeded even when it ignored it.
+                log(
+                    if (report.applied) "the page reports its low quality applied (${report.how ?: "?"}): waiting for the audio to confirm it"
+                    else "the page could not apply its low quality: " +
+                        (report.why ?: detail.ifBlank { "no reason given" }),
+                )
+                return
+            }
+            val measured = report.probedLow
+            if (measured == measuredLow) return
+            measuredLow = measured
             log(
-                if (confirmed) "the page streams at its lowest quality (" + (report.how ?: "confirmed") + ")"
-                else "the page's audio quality is not confirmed: " +
-                    (report.why ?: report.format.joinToString().ifBlank { "no evidence from the page" }),
+                when (measured) {
+                    true -> "audio measured low ($detail): the page may stream on mobile data"
+                    false -> "audio measured NOT low ($detail): the page is held back on mobile data"
+                    null -> "audio measured: too little yet to tell ($detail)"
+                },
             )
         }
         override fun localLoading(): Boolean = SongPlayer.isBufferingOrLoading()
