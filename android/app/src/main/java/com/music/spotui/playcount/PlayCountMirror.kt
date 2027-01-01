@@ -110,6 +110,10 @@ object PlayCountMirror {
     fun init(context: Context) {
         if (app == null) app = context.applicationContext
         SpotifyCatchup.init(context)
+        // The last measurement survives a restart: a phone that measured on Wi-Fi knows the rate
+        // on mobile data without having to stream there to find out.
+        measuredLow = PlayCountSettings.measuredLow(context)
+        lastMeasurement = PlayCountSettings.measurementText(context)
     }
 
     /** The setting changed: start with the current song, or stop and close the page. */
@@ -266,6 +270,9 @@ object PlayCountMirror {
             }
             val measured = report.probedLow
             report.format.firstOrNull()?.let { lastMeasurement = it }
+            // Kept on disk: a phone that measured on Wi-Fi knows the answer on mobile data after a
+            // restart, instead of starting again from "never measured".
+            PlayCountSettings.setMeasurement(context, measured, report.format.firstOrNull())
             if (measured == measuredLow) return
             measuredLow = measured
             log(

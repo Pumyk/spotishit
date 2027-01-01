@@ -16,6 +16,11 @@ concurrency:
 jobs:
   test-and-lint:
     runs-on: ubuntu-latest
+    # The repo asks for a 12 GB Gradle daemon and a 6 GB Kotlin daemon, which is more than a
+    # 16 GB hosted runner has: the runner was shut down mid-job, four times. These caps fit it.
+    timeout-minutes: 75
+    env:
+      GRADLE_OPTS: "-Dorg.gradle.jvmargs=-Xmx4g -XX:MaxMetaspaceSize=1g -Dkotlin.daemon.jvmargs=-Xmx2g"
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -29,9 +34,15 @@ jobs:
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
 
+      # Split so both test sets do not run in one Gradle invocation: peak memory was what
+      # killed the runner. Every test still runs.
       - name: Run unit tests
         working-directory: android
-        run: ./gradlew testLocalFull :app:testTvDebugUnitTest --stacktrace
+        run: ./gradlew testLocalFull --stacktrace --max-workers=2
+
+      - name: Run the app's TV unit tests
+        working-directory: android
+        run: ./gradlew :app:testTvDebugUnitTest --stacktrace --max-workers=2
 
       - name: Run release lint
         working-directory: android

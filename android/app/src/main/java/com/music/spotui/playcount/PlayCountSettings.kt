@@ -21,6 +21,8 @@ object PlayCountSettings {
     private const val PREFS = "spotishit_playcount"
     private const val KEY_ENABLED = "enabled"
     private const val KEY_LEAVE_OUT_ADS = "leave_out_ads"
+    private const val KEY_MEASURED_LOW = "measured_low"
+    private const val KEY_MEASUREMENT = "measurement"
 
     @JvmStatic
     fun enabled(context: Context): Boolean =
@@ -47,6 +49,42 @@ object PlayCountSettings {
     fun leaveOutAds(context: Context): Boolean =
         context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
             .getBoolean(KEY_LEAVE_OUT_ADS, true)
+
+    /**
+     * The last measured quality answer, or null when this phone has never measured. Kept between
+     * restarts so a phone that measured on Wi-Fi still knows the rate on mobile data, instead of
+     * having to stream once on the data it is trying not to spend.
+     */
+    @JvmStatic
+    fun measuredLow(context: Context): Boolean? = when (
+        context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .getString(KEY_MEASURED_LOW, null)
+    ) {
+        "low" -> true
+        "not" -> false
+        else -> null
+    }
+
+    /** The line the last measurement produced, kept beside the answer for the settings row. */
+    @JvmStatic
+    fun measurementText(context: Context): String? =
+        context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .getString(KEY_MEASUREMENT, null)
+
+    /** Saves a measurement. [low] null means the audio was too short to decide anything. */
+    @JvmStatic
+    fun setMeasurement(context: Context, low: Boolean?, text: String?) {
+        val answer = when (low) {
+            true -> "low"
+            false -> "not"
+            null -> null
+        }
+        context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .edit()
+            .putString(KEY_MEASURED_LOW, answer)
+            .putString(KEY_MEASUREMENT, text)
+            .apply()
+    }
 
     /** Saves "Leave out advertisements" and applies it to the page if it is open. */
     @JvmStatic

@@ -52,6 +52,8 @@ Parts of Spotishit are derived from the following projects. Their authors retain
 
 - Temari (https://github.com/WorldObservationLog/Temari), MIT, and its Go port in amcore-go: the block-profile interpreter and x86 key and vector extractor, adapted for the local `spotishit-plugin-ak1ra` extension. Container handling and ALAC sample repair in the same extension also adapt an MIT-licensed reference client. The extension's request flow follows am-hook (https://github.com/itouakirai/am-hook), AGPL-3.0-only, and uses the wrapper-lite endpoints from SyngUp/wrapper (MIT). The extension is available through the plugin catalog.
 
+- BitChord (https://github.com/TeamBitChord/BitChord), GPL-3.0: the lock screen player, adapted for `com.music.spotui.ui.lockscreen` from its `ui/lockscreen/` (the access checks of `LockScreenAccess`, the window handling and swipe-away of `LockScreenActivity`, and `LockScreenController`) and from `LockScreenNowPlaying`. Spotishit draws the player from its own media session and its own playback; BitChord's name and logo are not used as branding. See `licenses/UPSTREAM.txt`.
+
 ## No warranty
 
 Spotishit is provided "as is", without warranty of any kind, express or implied, as set out in the license.
