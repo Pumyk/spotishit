@@ -130,10 +130,19 @@ object CatchupRules {
      * the page also played is not queued: Spotify records no play for either, and sending it again
      * could add a second history entry for one listen.
      */
-    fun decide(listenedMs: Long, pageMs: Long, excluded: Boolean, startingMs: Long = 0L): Decision = when {
+    fun decide(
+        listenedMs: Long,
+        pageMs: Long,
+        excluded: Boolean,
+        startingMs: Long = 0L,
+        carriedOn: Boolean = false,
+    ): Decision = when {
         excluded -> Decision.EXCLUDED
         pageMs >= SAFE_COUNTED_MS -> Decision.COUNTED
         listenedMs < MIN_LISTEN_MS -> Decision.TOO_SHORT
+        // The page started the play and the account went on playing the same song: Spotify is
+        // recording it now, on the app or another device, so a replay would be a second entry.
+        carriedOn && pageMs > 0L -> Decision.COUNTED
         pageMs > 0L && listenedMs < SPOTIFY_COUNT_MS -> Decision.COUNTED
         pageMs > 0L && pageMs + startingMs >= listenedMs - LANDING_SLACK_MS -> Decision.COUNTED
         else -> Decision.QUEUE

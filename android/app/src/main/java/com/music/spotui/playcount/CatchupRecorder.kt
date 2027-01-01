@@ -47,6 +47,13 @@ internal class CatchupRecorder(private val host: CatchupHost, private val sender
 
     private var listen: Listen? = null
 
+    /**
+     * The page carried part of this listen and then stopped while Spotishit kept playing the same
+     * song: the Spotify app was opened, or another device took the active session. Spotify is
+     * recording that play on the account from there, so the listen is not queued again.
+     */
+    private var carriedOn = false
+
     /** The listen that was saved when the process ended, until its song resumes or it is finished. */
     private var recovered: CatchupStore.Draft? = null
 
@@ -135,7 +142,9 @@ internal class CatchupRecorder(private val host: CatchupHost, private val sender
             if (!playing) return
             l = begin(trackId, snapshot, now, pagePlay)
             listen = l
+            carriedOn = false
         } else {
+            if (!pageCounting && playing && l.pageMs > 0L && trackId == l.entry.trackId) carriedOn = true
             // Nothing was heard since the last tick when the song stood still then.
             val elapsed = if (wasPlaying) (now - l.lastTickAt).coerceAtLeast(0L) else 0L
             if (l.pagePlay != pagePlay) {
@@ -282,7 +291,7 @@ internal class CatchupRecorder(private val host: CatchupHost, private val sender
 
     private fun finish(l: Listen) {
         val s = host.store
-        finishEntry(l.entry, l.pageMs, l.excluded, l.startingMs)
+        finishEntry(l.entry, l.pageMs, l.excluded, l.startingMs, carriedOn)
         if (s.draft?.entry?.id == l.entry.id) s.saveDraft(null)
     }
 
@@ -293,15 +302,24 @@ internal class CatchupRecorder(private val host: CatchupHost, private val sender
     }
 
     /** Applies [CatchupRules.decide] to a finished listen and queues it when Spotify missed it. */
-    private fun finishEntry(raw: CatchupStore.Entry, pageMs: Long, excluded: Boolean, startingMs: Long) {
+    private fun finishEntry(
+        raw: CatchupStore.Entry,
+        pageMs: Long,
+        excluded: Boolean,
+        startingMs: Long,
+        carriedOn: Boolean = false,
+    ) {
         val s = host.store
         val entry = raw.copy(segments = CatchupRules.cleaned(raw.segments))
-        val decision = CatchupRules.decide(entry.listenedMs, pageMs, excluded || entry.owner.isEmpty(), startingMs)
+        val decision = CatchupRules.decide(
+            entry.listenedMs, pageMs, excluded || entry.owner.isEmpty(), startingMs, carriedOn,
+        )
         if (entry.listenedMs >= CatchupRules.MIN_LISTEN_MS || decision == CatchupRules.Decision.QUEUE) {
             val why = if (decision == CatchupRules.Decision.QUEUE) " (${entry.reason.ifEmpty { REASON_WEAK }})" else ""
             host.log(
                 "${entry.trackId}: heard ${seconds(entry.listenedMs)}, on Spotify ${seconds(pageMs)}, " +
-                    "starting ${seconds(startingMs)}: ${decision.name.lowercase(Locale.US)}$why",
+                    "starting ${seconds(startingMs)}${if (carriedOn) ", carried on by the account" else ""}: " +
+                    "${decision.name.lowercase(Locale.US)}$why",
             )
         }
         if (decision != CatchupRules.Decision.QUEUE || !host.enabled()) return
