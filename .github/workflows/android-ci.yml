@@ -34,6 +34,38 @@ jobs:
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
 
+      # Robolectric downloads its Android jars from Maven Central the first time a test class
+      # needs one, and on this runner that download fails (java.io.IOException), which took out
+      # every Robolectric test in one run - 325 of them. android/build.gradle.kts already links
+      # these four jars into offline mode when they are in ~/.m2, so they are fetched here, where
+      # a failure is visible and can be retried, and kept between runs.
+      - name: Cache the Robolectric Android jars
+        uses: actions/cache@v4
+        with:
+          path: ~/.m2/repository/org/robolectric
+          key: robolectric-android-jars-v1
+
+      - name: Fetch the Robolectric Android jars
+        run: |
+          set -eu
+          base="$HOME/.m2/repository/org/robolectric/android-all-instrumented"
+          for v in 8.0.0_r4-robolectric-r1-i7 9-robolectric-4913185-2-i7 14-robolectric-10818077-i7 15-robolectric-12650502-i7; do
+            jar="$base/$v/android-all-instrumented-$v.jar"
+            if [ -s "$jar" ]; then echo "have $v"; continue; fi
+            mkdir -p "$base/$v"
+            ok=0
+            for attempt in 1 2 3 4 5; do
+              if curl -fsSL --retry 3 --retry-delay 5 --connect-timeout 30 \
+                -o "$jar.part" \
+                "https://repo1.maven.org/maven2/org/robolectric/android-all-instrumented/$v/android-all-instrumented-$v.jar"; then
+                mv "$jar.part" "$jar"; ok=1; break
+              fi
+              echo "attempt $attempt for $v failed, retrying"; sleep 15
+            done
+            [ "$ok" = 1 ] || { echo "could not fetch $v"; exit 1; }
+          done
+          ls -l "$base"/*/*.jar
+
       # Split so both test sets do not run in one Gradle invocation: peak memory was what
       # killed the runner. Every test still runs.
       - name: Run unit tests
