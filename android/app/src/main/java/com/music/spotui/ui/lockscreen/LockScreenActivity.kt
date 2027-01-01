@@ -24,9 +24,8 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
-import androidx.compose.foundation.gestures.detectHorizontalDragGestures
-import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -269,7 +268,7 @@ private fun LockScrubber(state: LockScreenSession.State, onSeek: (Long) -> Unit)
                 .height(24.dp)
                 .pointerInput(duration) {
                     val width = size.width.toFloat()
-                    androidx.compose.foundation.gestures.detectHorizontalDragGestures(
+                    androidx.compose.foundation.gestures.detectDragGestures(
                         onDragStart = { offset ->
                             if (width > 0f) scrub = (offset.x / width).coerceIn(0f, 1f)
                         },
@@ -344,7 +343,7 @@ private fun LockGlyph(kind: Glyph, onClick: () -> Unit, size: androidx.compose.u
     Box(
         Modifier
             .size(size + 22.dp)
-            .pointerInput(kind) { detectTap(onClick) },
+            .clickable(onClick = onClick),
         contentAlignment = Alignment.Center,
     ) {
         Canvas(Modifier.size(size)) {
@@ -391,9 +390,6 @@ private fun LockGlyph(kind: Glyph, onClick: () -> Unit, size: androidx.compose.u
     }
 }
 
-private suspend fun androidx.compose.ui.input.pointer.PointerInputScope.detectTap(onTap: () -> Unit) {
-    androidx.compose.foundation.gestures.detectTapGestures { onTap() }
-}
 
 private fun lockTime(ms: Long): String {
     val total = (ms / 1000).coerceAtLeast(0)
