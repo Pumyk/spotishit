@@ -308,6 +308,7 @@ class PlaybackService : MediaLibraryService(), PlaybackCommands {
         super.onCreate()
         sendSnapshotApplyNotifications()
         watchScreenForCover()
+        watchScreenForLockScreen()
         SpicyNotification.attach(this)
         ForegroundWatch.attach(this)
         LikeBus.attach(this)
@@ -680,6 +681,9 @@ class PlaybackService : MediaLibraryService(), PlaybackCommands {
     /** The covers of the current song and its neighbours, for the session's metadata. */
     internal val covers by lazy { SessionCovers(applicationContext, serviceScope, currentSongState, ::publishCover) }
     private var screenReceiver: android.content.BroadcastReceiver? = null
+
+    /** Drives the lock screen player; see [com.music.spotui.ui.lockscreen.LockScreenController]. */
+    private var lockScreenReceiver: android.content.BroadcastReceiver? = null
     private var snapshotWrites: androidx.compose.runtime.snapshots.ObserverHandle? = null
 
     /** Shows the session's details again after the cover of the current song was loaded. */
@@ -719,6 +723,43 @@ class PlaybackService : MediaLibraryService(), PlaybackCommands {
     }
 
     /** Tries the session cover again when the screen turns on or the device is unlocked. */
+    /**
+     * Feeds the lock screen player: screen-off draws it before the display lights, screen-on
+     * covers a start the system deferred, and unlocking lets it come back next time. Registered
+     * here, in the service that runs whenever anything plays, so the player appears on a phone
+     * whose app was in the background before it locked (BitChord issue #2694).
+     */
+    private fun watchScreenForLockScreen() {
+        if (lockScreenReceiver != null) return
+        val receiver = object : android.content.BroadcastReceiver() {
+            override fun onReceive(context: Context, intent: Intent) {
+                val playing = runCatching { mediaSession?.player?.isPlaying == true }.getOrDefault(false)
+                when (intent.action) {
+                    Intent.ACTION_SCREEN_OFF ->
+                        com.music.spotui.ui.lockscreen.LockScreenController.onScreenOff(context, playing)
+                    Intent.ACTION_SCREEN_ON ->
+                        com.music.spotui.ui.lockscreen.LockScreenController.onScreenOn(context, playing)
+                    Intent.ACTION_USER_PRESENT ->
+                        com.music.spotui.ui.lockscreen.LockScreenController.onUserPresent()
+                }
+            }
+        }
+        val filter = android.content.IntentFilter().apply {
+            addAction(Intent.ACTION_SCREEN_OFF)
+            addAction(Intent.ACTION_SCREEN_ON)
+            addAction(Intent.ACTION_USER_PRESENT)
+        }
+        runCatching {
+            androidx.core.content.ContextCompat.registerReceiver(
+                this,
+                receiver,
+                filter,
+                androidx.core.content.ContextCompat.RECEIVER_NOT_EXPORTED,
+            )
+            lockScreenReceiver = receiver
+        }
+    }
+
     private fun watchScreenForCover() {
         val receiver = object : android.content.BroadcastReceiver() {
             override fun onReceive(context: Context, intent: Intent) {
@@ -1494,6 +1535,8 @@ class PlaybackService : MediaLibraryService(), PlaybackCommands {
         snapshotWrites = null
         screenReceiver?.let { runCatching { unregisterReceiver(it) } }
         screenReceiver = null
+        lockScreenReceiver?.let { runCatching { unregisterReceiver(it) } }
+        lockScreenReceiver = null
         SessionAnnouncements.unwatch()
         PhoneCovers.onAskAgain = null
         com.music.spotui.lockscreen.LockGlowPublisher.detach(this)

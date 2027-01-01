@@ -655,6 +655,19 @@ public final class SettingsHome {
             SettingsRows.switchRow(context, content, SoundIcons.VIBRATE, "Vibration", "", Haptics.on(context),
                     (button, on) -> Haptics.turn(context, on));
         }
+        // The player that stands over the keyguard. Off unless turned on, and turning it on asks
+        // for the one access it needs, "Display over other apps", right away.
+        SettingsRows.switchRow(
+                context,
+                content,
+                SoundIcons.PLAY,
+                "Lock screen player",
+                com.music.spotui.ui.lockscreen.LockScreenAccess.summary(context),
+                com.music.spotui.ui.lockscreen.LockScreenSettings.enabled(context),
+                (button, on) -> {
+                    com.music.spotui.ui.lockscreen.LockScreenSettings.setEnabled(context, on);
+                    if (on) com.music.spotui.ui.lockscreen.LockScreenAccess.openNextMissing(context);
+                });
         TextView[] tile = new TextView[1];
         Runnable added = () -> {
             if (tile[0] != null) Lang.setText(tile[0], PlaybackTile.summary(context));

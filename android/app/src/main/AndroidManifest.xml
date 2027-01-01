@@ -12,6 +12,11 @@
     <uses-sdk tools:overrideLibrary="com.music.spotui.plugin.api" />
 
     <uses-permission android:name="android.permission.INTERNET"/>
+
+    <!-- The lock screen player is an activity started as the screen goes off, which Android 10
+         and later only allow from the background for an app that holds "Display over other apps".
+         It stands over the keyguard; the phone's PIN, pattern and fingerprint stay the system's. -->
+    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW"/>
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK"/>
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC"/>
@@ -465,6 +470,19 @@
                 <action android:name="android.media.browse.MediaBrowserService" />
             </intent-filter>
         </service>
+
+        <!-- The player that stands over the keyguard, off unless the listener turns it on
+             (Settings > Controls > Lock screen player). showWhenLocked keeps it above the system
+             lock screen without replacing it; taskAffinity="" keeps it out of the app's task. -->
+        <activity
+            android:name="com.music.spotui.ui.lockscreen.LockScreenActivity"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:launchMode="singleTop"
+            android:showWhenLocked="true"
+            android:taskAffinity=""
+            android:theme="@style/Theme.Spotui"
+            android:turnScreenOn="true" />
 
         <!-- Lock screen glow: a live wallpaper that shows the playing song's lyrics glow while music
              plays and the user's own background otherwise. It runs in its own small process so the
