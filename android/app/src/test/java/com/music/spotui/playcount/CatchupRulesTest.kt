@@ -288,15 +288,18 @@ class CatchupRulesTest {
     }
 
     @Test
-    fun aPlayTheAccountWentOnCarryingIsNotQueuedAgain() {
-        // The page carried the first 15 s, then the Spotify app took the session and the listen
-        // went on there: Spotify records that play on the account, so it is not sent again.
-        assertEquals(Decision.COUNTED, CatchupRules.decide(200_000L, 15_000L, excluded = false, carriedOn = true))
-        // The same listen, with nothing carrying it on, is queued as before.
-        assertEquals(Decision.QUEUE, CatchupRules.decide(200_000L, 15_000L, excluded = false))
-        // A page that played none of it is queued even when the account went on.
-        assertEquals(Decision.QUEUE, CatchupRules.decide(200_000L, 0L, excluded = false, carriedOn = true))
-        // Counting turned off stays off.
-        assertEquals(Decision.EXCLUDED, CatchupRules.decide(200_000L, 15_000L, excluded = true, carriedOn = true))
+    fun aPlayThePageBarelyCarriedIsQueuedNotDropped() {
+        // The page carried one second of a three-minute listen. Spotify recorded nothing for it,
+        // and nothing here can see whether another device went on to play the song, so the play is
+        // queued and Catchup replays what was heard. It is never dropped on an assumption.
+        assertEquals(Decision.QUEUE, CatchupRules.decide(180_000L, 1_000L, excluded = false))
+        assertEquals(Decision.QUEUE, CatchupRules.decide(180_000L, 5_000L, excluded = false))
+        // The page itself passing the counting threshold is the one thing that skips the replay.
+        assertEquals(
+            Decision.COUNTED,
+            CatchupRules.decide(180_000L, CatchupRules.SAFE_COUNTED_MS, excluded = false),
+        )
+        // Counting turned off still excludes, whatever the page played.
+        assertEquals(Decision.EXCLUDED, CatchupRules.decide(180_000L, 1_000L, excluded = true))
     }
 }

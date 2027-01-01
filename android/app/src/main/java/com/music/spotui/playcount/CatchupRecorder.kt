@@ -49,8 +49,10 @@ internal class CatchupRecorder(private val host: CatchupHost, private val sender
 
     /**
      * The page carried part of this listen and then stopped while Spotishit kept playing the same
-     * song: the Spotify app was opened, or another device took the active session. Spotify is
-     * recording that play on the account from there, so the listen is not queued again.
+     * song: the Spotify app was opened, or another device took the active session. It is written
+     * beside the decision and nothing else: whether Spotify counted the play on that other device
+     * is not something this app can see, so a listen it did not carry itself is still queued and
+     * Catchup replays what was heard.
      */
     private var carriedOn = false
 
@@ -311,9 +313,7 @@ internal class CatchupRecorder(private val host: CatchupHost, private val sender
     ) {
         val s = host.store
         val entry = raw.copy(segments = CatchupRules.cleaned(raw.segments))
-        val decision = CatchupRules.decide(
-            entry.listenedMs, pageMs, excluded || entry.owner.isEmpty(), startingMs, carriedOn,
-        )
+        val decision = CatchupRules.decide(entry.listenedMs, pageMs, excluded || entry.owner.isEmpty(), startingMs)
         if (entry.listenedMs >= CatchupRules.MIN_LISTEN_MS || decision == CatchupRules.Decision.QUEUE) {
             val why = if (decision == CatchupRules.Decision.QUEUE) " (${entry.reason.ifEmpty { REASON_WEAK }})" else ""
             host.log(
