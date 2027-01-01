@@ -45,4 +45,8 @@ object LockScreenRules {
      * An unlocked phone goes back to the app it was showing.
      */
     fun staysWhileLocked(enabled: Boolean, keyguardLocked: Boolean): Boolean = enabled && keyguardLocked
+
+    /** Whether the card may come up at all: the switch on, the access granted and the phone locked. */
+    fun mayOpen(enabled: Boolean, granted: Boolean, keyguardLocked: Boolean): Boolean =
+        wanted(enabled, granted) && keyguardLocked
 }
