@@ -25,6 +25,7 @@ import androidx.activity.compose.setContent
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -268,7 +269,7 @@ private fun LockScrubber(state: LockScreenSession.State, onSeek: (Long) -> Unit)
                 .height(24.dp)
                 .pointerInput(duration) {
                     val width = size.width.toFloat()
-                    androidx.compose.foundation.gestures.detectDragGestures(
+                    detectDragGestures(
                         onDragStart = { offset ->
                             if (width > 0f) scrub = (offset.x / width).coerceIn(0f, 1f)
                         },
