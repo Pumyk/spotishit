@@ -12,8 +12,10 @@ package com.music.spotui.lyrics
 
 import android.app.Application
 import android.os.Looper
+import org.junit.After
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
+import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -30,6 +32,40 @@ import java.util.function.BooleanSupplier
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [34], application = Application::class)
 class SpicyIdleCheckTest {
+    private val originalStartRequested = SpicyIdle.startRequested
+
+    /**
+     * The check is process-wide state, and one test class is not the only one in the JVM: a check
+     * left ticking by this class runs during the lyrics tests that follow and closes their page
+     * ([SpicyIdle.openOrClose]), which is how these three tests failed together on CI. Each test
+     * therefore starts from a stopped check whose "a start was asked for" answer is its own, and
+     * puts both back when it ends.
+     */
+    @Before
+    fun stopTheCheckFirst() {
+        SpicyIdle.startRequested = BooleanSupplier { false }
+        setFlag("started", false)
+        setFlag("ticking", false)
+        handler()?.removeCallbacksAndMessages(null)
+    }
+
+    @After
+    fun leaveNoCheckRunning() {
+        handler()?.removeCallbacksAndMessages(null)
+        setFlag("ticking", false)
+        setFlag("started", false)
+        SpicyIdle.startRequested = originalStartRequested
+    }
+
+    private fun handler(): android.os.Handler? = try {
+        SpicyIdle::class.java.getDeclaredField("MAIN").run { isAccessible = true; get(null) as android.os.Handler }
+    } catch (_: Exception) {
+        null
+    }
+
+    private fun setFlag(name: String, value: Boolean) {
+        SpicyIdle::class.java.getDeclaredField(name).run { isAccessible = true; setBoolean(null, value) }
+    }
 
     @Test
     fun checkStopsOnlyWhenNothingPlaysAndNoPageIsOpenOrAskedFor() {
