@@ -474,6 +474,13 @@
         <!-- The player that stands over the keyguard, off unless the listener turns it on
              (Settings > Controls > Lock screen player). showWhenLocked keeps it above the system
              lock screen without replacing it; taskAffinity="" keeps it out of the app's task. -->
+        <!-- The two playcount logs, as text the listener can read and copy. -->
+        <activity
+            android:name="com.music.spotui.playcount.PlayCountLogsActivity"
+            android:exported="false"
+            android:label="Playback logs"
+            android:theme="@style/Theme.Spotui" />
+
         <activity
             android:name="com.music.spotui.ui.lockscreen.LockScreenActivity"
             android:excludeFromRecents="true"

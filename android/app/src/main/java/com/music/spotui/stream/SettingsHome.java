@@ -679,6 +679,11 @@ public final class SettingsHome {
                 () -> PlaybackTile.requestAdd(context, added));
         row(
                 SoundIcons.BELL,
+                "Playback logs",
+                "Counting plays and Spotify Catchup",
+                () -> com.music.spotui.playcount.PlayCountLogsActivity.open(context));
+        row(
+                SoundIcons.BELL,
                 "Notifications",
                 NotificationManagerCompat.from(context).areNotificationsEnabled() ? "On" : "Off",
                 () -> NewReleaseSettings.openNotificationSettings(context));
